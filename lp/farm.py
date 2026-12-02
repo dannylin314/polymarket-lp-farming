@@ -11,8 +11,8 @@ we quote symmetric and take no directional view.
 
 DRY-RUN is the default (LP_AUTOEXEC unset/0): it computes and logs the exact
 two-sided quotes it WOULD post, against live books, with no client and no creds.
-Validate selection + quoting math here before a VPN is up. Set LP_AUTOEXEC=1 to
-go live (needs VPN — UK /order is geoblocked — plus the POLY_* creds below).
+Validate selection + quoting math here first. Set LP_AUTOEXEC=1 to
+go live (needs the POLY_* creds below).
 
 Env:
   LP_AUTOEXEC=0|1        default 0 (dry-run)
@@ -22,7 +22,9 @@ Env:
   LP_MAX_COMP=400        skip farms with qualifying competition > this
   LP_MIN_HOURS=24        skip farms resolving within this many hours (adverse-fill guard)
   LP_MAX_INV_USD=75      per-market net-inventory cap; pull the increasing side past it
-  LP_DAILY_STOP_USD=21   halt+cancel if net (rewards - fill PnL) <= -this
+  LP_DAILY_STOP_USD=21   halt+cancel for the rest of the UTC day once the account's
+                         position P&L has fallen by this much since the day's first
+                         cycle (rewards are not counted, so the stop is conservative)
   LP_DEFAULT_SIZE=20     per-side size when rewardsMinSize is 0
   LP_INTERVAL_S=600      --loop re-quote cadence
   POLY_PRIVATE_KEY / POLY_API_KEY / POLY_API_SECRET / POLY_API_PASSPHRASE /
@@ -119,7 +121,56 @@ def init_db():
                    side TEXT, price REAL, size REAL, poly_oid TEXT, status TEXT)""")
     con.execute("""CREATE TABLE IF NOT EXISTS fills (ts INTEGER, market TEXT, token TEXT,
                    side TEXT, price REAL, size REAL, mid_at_fill REAL, poly_oid TEXT)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS day_pnl (day TEXT PRIMARY KEY, baseline REAL,
+                   halted INTEGER DEFAULT 0)""")
     con.commit(); con.close()
+
+
+# ── daily loss stop ─────────────────────────────────────────────────────
+def account_position_pnl():
+    """Total P&L across the account's open positions (cash + realized), from the public
+    data API. Returns None if it can't be read, so a fetch failure never trips the stop
+    by itself."""
+    F = os.environ.get("POLY_FUNDER_ADDRESS", "")
+    if not F:
+        return None
+    raw = scan.g(f"https://data-api.polymarket.com/positions?user={F}")
+    if not isinstance(raw, list):
+        return None
+    total = 0.0
+    for p in raw:
+        try:
+            total += float(p.get("cashPnl") or 0) + float(p.get("realizedPnl") or 0)
+        except (TypeError, ValueError):
+            continue
+    return total
+
+
+def daily_stop_hit(cfg, pnl_now=None, day=None):
+    """True once today's change in position P&L is <= -LP_DAILY_STOP_USD. The first
+    reading of each UTC day is stored as that day's baseline; once tripped, the day stays
+    halted even if prices recover."""
+    day = day or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    con = sqlite3.connect(DB)
+    row = con.execute("SELECT baseline, halted FROM day_pnl WHERE day=?", (day,)).fetchone()
+    if row and row[1]:
+        con.close(); return True
+    if pnl_now is None:
+        pnl_now = account_position_pnl()
+    if pnl_now is None:
+        con.close(); return False
+    if row is None:
+        con.execute("INSERT INTO day_pnl (day, baseline, halted) VALUES (?,?,0)", (day, pnl_now))
+        con.commit(); con.close(); return False
+    change = pnl_now - row[0]
+    hit = change <= -abs(cfg.daily_stop)
+    if hit:
+        con.execute("UPDATE day_pnl SET halted=1 WHERE day=?", (day,))
+        con.commit()
+        print(f"  [DAILY STOP] position P&L {change:+.2f} today <= -{abs(cfg.daily_stop):.2f}: "
+              "cancelling and halting until the next UTC day")
+    con.close()
+    return hit
 
 
 # ── selection ───────────────────────────────────────────────────────────
@@ -330,8 +381,20 @@ def cycle(cfg):
     now = int(time.time())
     mode = "LIVE" if cfg.live else "DRY"
 
-    # daily stop check (rewards not yet integrated in pilot; guard on fill PnL proxy)
-    # (kept simple: halt if any market's net inventory loss already exceeds the stop)
+    if daily_stop_hit(cfg):
+        if cfg.live:
+            canc = our_open_order_ids()
+            if canc:
+                try:
+                    build_client().cancel_orders(order_ids=canc)
+                except Exception as e:
+                    print(f"  [warn] cancel_orders failed: {e}")
+                con = sqlite3.connect(DB)
+                con.execute("UPDATE orders SET status='canceled' WHERE status='placed'")
+                con.commit(); con.close()
+        print(f"=== LP farm cycle [{mode}] halted by daily stop ===")
+        return
+
     con = sqlite3.connect(DB)
     print(f"=== LP farm cycle [{mode}]  {len(farms)} farm(s) selected ===")
     print("%-40s %5s %6s %6s | %-4s %6s %5s %4s" % (
@@ -390,7 +453,7 @@ def cycle(cfg):
     if not farms:
         print("  (no farms passed selection — check whitelist / min-hours / pool)")
     print(f"\n  mode={mode}"
-          + ("" if cfg.live else "  — DRY-RUN: quotes logged, nothing posted. Set LP_AUTOEXEC=1 (+VPN+creds) to go live."))
+          + ("" if cfg.live else "  — DRY-RUN: quotes logged, nothing posted. Set LP_AUTOEXEC=1 (+creds) to go live."))
 
 
 def report():

@@ -17,7 +17,7 @@ orders rarely get adversely filled. See memory project_orderflow_research
 
 CAVEAT: est_daily uses total qualifying size as a competition proxy (Polymarket's
 real score is size x a closeness-quadratic); treat yields as RELATIVE ranking, not
-exact. Requires VPN to actually post orders (UK /order geoblock). Paper-only here.
+exact. Paper-only here.
 """
 import json, sqlite3, sys, time, urllib.request, ssl, datetime
 from pathlib import Path
@@ -215,7 +215,7 @@ if __name__ == "__main__":
             for q, x, daily, pool, C in out[:8]:
                 print(f"    ${x:6.0f} into {q:38s} -> ${daily:5.1f}/d  (pool ${pool:.0f}, comp ${C:.0f})")
         print("\nGROSS rewards; adverse-fill risk separate (quote overlay minimises it).")
-        print("Real take-home lands between the two rows; VPN needed to post; paper.")
+        print("Real take-home lands between the two rows; paper.")
         sys.exit(0)
     if cmd == "weather":
         scan(weather_only=True)

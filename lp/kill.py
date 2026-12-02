@@ -3,7 +3,7 @@
   python kill.py           - cancel every open order on the account (client.cancel_all)
   python kill.py --ours     - cancel only orders farm.py recorded as 'placed' in pilot_lp.db
 
-Uses the same POLY_* creds/VPN as farm.py. cancel_all nukes EVERY resting order on
+Uses the same POLY_* creds as farm.py. cancel_all nukes EVERY resting order on
 the account, so run it on the dedicated pilot account only; --ours is the surgical
 option that leaves any unrelated orders alone.
 """

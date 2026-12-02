@@ -15,7 +15,7 @@ Pipeline is throttle-safe (the CLOB /book endpoint rate-limits bursts):
   python dormant.py --alert  - same, but exit code 2 if a GOOD farm is found (for loops)
 
 Env: DORM_DAYS(20) DORM_MINPOOL(30) DORM_MAXTRADES(8) DORM_MAXCOMP(60) DORM_CAP(40)
-Paper/discovery only; posting needs a VPN (UK /order geoblock).
+Paper/discovery only.
 """
 import os, sys, json, time, ssl, urllib.request, datetime, sqlite3
 from pathlib import Path
@@ -123,7 +123,7 @@ if __name__ == "__main__":
         for g in sorted(good, key=lambda x: -x["est_daily"]):
             print("%6.0f %5d %6.0f %5.2f %5.2f %8.2f  %s" % (
                 g["pool"], g["trades"], g["comp"], g["share"], g["mid"], g["est_daily"], g["q"]))
-        print("\n*** GOOD dormant farm(s) live — the profitable LP window. (VPN to post.) ***")
+        print("\n*** GOOD dormant farm(s) live — the profitable LP window. ***")
     else:
         print("no dormant low-comp farm live now (expected — they are rare/transient).")
     if "--alert" in sys.argv and good:

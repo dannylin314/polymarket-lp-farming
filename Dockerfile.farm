@@ -1,4 +1,4 @@
-# Farm image: runs lp/farm.py --loop. Network comes from the gluetun container (see compose).
+# Farm image: runs lp/farm.py --loop. Run it with docker compose (see docker-compose.yml).
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1

@@ -2,7 +2,7 @@
 
 The scanner (scan.py) reports a reward YIELD but ignores the cost that actually
 decides whether farming works: adverse selection. This simulator estimates BOTH
-sides from real data, so we get a paper net before spending a cent or a VPN:
+sides from real data, so we get a paper net before spending a cent:
 
   REWARD accrual (the subsidy we'd earn):
     per poll window, reward = pool x [2*our_size/(comp + 2*our_size)] x (dt/24h).

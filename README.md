@@ -55,8 +55,8 @@ over when informed flow arrives.*
              │ filter    │  diagnostics             │
              └──────────┘                           ▼
                                       ┌───────────────────────────┐
-                                      │ docker-compose + gluetun   │
-                                      │ split-tunnel VPN, always-on │
+                                      │ docker compose, always-on  │
+                                      │ restart-on-failure          │
                                       └───────────────────────────┘
                                                    │
                                             kill.py  (cancel-all kill switch)
@@ -73,7 +73,7 @@ over when informed flow arrives.*
 | `lp/flowtox.py` | Flow-toxicity diagnostics (recent trade range / drift / imbalance) used to test whether adverse selection is predictable from public flow. |
 | `lp/dormant.py`, `lp/extreme.py` | Research probes for two sub-strategies — uncontested "dormant" pools, and the capital-light extreme-market (95/5) approach. |
 | `lp/kill.py` | Kill switch: cancel every resting order on the account (or only the ones the farm placed). |
-| `Dockerfile.farm`, `docker-compose.yml` | Always-on deployment. The farm container shares a [gluetun](https://github.com/qdm12/gluetun) VPN container's network namespace, so **only the bot** egresses through the VPN while the host stays on its normal connection (split tunnelling). |
+| `Dockerfile.farm`, `docker-compose.yml` | Always-on deployment of the farm as a restart-on-failure container, with credentials read from `.env`. |
 
 ## Engineering highlights
 
@@ -91,8 +91,9 @@ over when informed flow arrives.*
   toxicity filter excludes informed-flow markets (sports, esports, weather, AI-release
   dates, price-level crypto); market selection favours long-dated, stable-probability
   pools where the mid barely moves.
-- **Production deployment.** Dockerised, restart-on-failure, split-tunnel VPN via gluetun,
-  gasless complete-set merges via a Builder API key, and a tested cancel-all kill switch.
+- **Production deployment.** Dockerised and restart-on-failure, with gasless complete-set
+  merges via a Builder API key, a daily loss stop that cancels and halts for the rest of
+  the UTC day, and a tested cancel-all kill switch.
 
 ## What the research concluded
 
@@ -102,6 +103,8 @@ over when informed flow arrives.*
   **nothing**, so breadth matters as much as closeness-to-mid.
 - A naive backtest and an honest one can differ by an order of magnitude — the difference
   is entirely in how fills are marked.
+- A small live pilot (636 orders, Sep 2026) didn't record fills locally, so its P&L is
+  not measured here; the conclusions above rest on the simulator.
 - The transferable value here is the methodology (honest simulation, active inventory
   management, toxicity filtering, production plumbing), not a magic-money machine.
 
@@ -134,8 +137,7 @@ python lp/sim.py report      # rewards vs. honestly-marked adverse fills
 ./run_pilot.ps1              # or: LP_AUTOEXEC=1 python lp/farm.py --loop
 ./kill_pilot.ps1             # cancel-all kill switch
 
-# or always-on via Docker with a split-tunnel VPN:
-docker compose up -d gluetun
+# or always-on via Docker:
 docker compose up -d farm
 docker compose logs -f farm
 docker compose run --rm farm python kill.py   # kill switch
@@ -144,7 +146,7 @@ docker compose run --rm farm python kill.py   # kill switch
 ## Tech stack
 
 Python 3.11 · Polymarket CLOB (`polymarket-client` SDK) · SQLite for local state ·
-Docker + gluetun (split-tunnel VPN) · standard-library HTTP/JSON throughout the research
+Docker · standard-library HTTP/JSON throughout the research
 tooling (no heavy dependencies).
 
 ## Repository layout
@@ -161,7 +163,7 @@ tooling (no heavy dependencies).
 │   ├── extreme.py     extreme-market (95/5) probe
 │   └── kill.py        cancel-all kill switch
 ├── Dockerfile.farm
-├── docker-compose.yml  always-on farm + gluetun split-tunnel VPN
+├── docker-compose.yml  always-on farm container
 ├── run_pilot.ps1 / kill_pilot.ps1
 ├── requirements.txt
 └── .env.example

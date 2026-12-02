@@ -21,7 +21,7 @@ only the long-dated extreme finalists.
   python extreme.py --alert  - same, exit code 2 if a GOOD farm is found (loop hook)
 
 Env: EX_MINPOOL(30) EX_DAYS(20) EX_MINSHARE(0.10) EX_OURSH(1000)
-Paper/discovery only; posting needs a VPN (UK /order geoblock).
+Paper/discovery only.
 """
 import os, sys, json, time, datetime, sqlite3
 from pathlib import Path
@@ -113,7 +113,7 @@ if __name__ == "__main__":
         for g in sorted(good, key=lambda x: -x["est_daily"]):
             print("%5.3f %8.0f %9.0f %6.2f %9.2f  %s" % (
                 g["mid"], g["pool"], g["comp"], g["share"], g["est_daily"], g["q"]))
-        print("\n*** EARNABLE extreme farm(s) live — 95/5 tweet would actually pay here. (VPN to post.) ***")
+        print("\n*** EARNABLE extreme farm(s) live — 95/5 tweet would actually pay here. ***")
     else:
         print("no earnable extreme farm (saturated comp or short-dated toxic) — confirms 95/5 tweet dead for small accts.")
     if "--alert" in sys.argv and good:
