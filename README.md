@@ -1,41 +1,35 @@
 # Polymarket Liquidity-Rewards Market-Making Simulator
 
-**Project dates:** August to September 2026. First published here on 9 October 2026 as a single snapshot, so the commit history does not show the working period.
+Project dates: August to September 2026. It was first published here on 9 October 2026 as a single snapshot, so the commit history does not show the working period.
 
-A simulator and order manager for studying Polymarket's **liquidity-rewards** program: rest
-two-sided limit orders near the midpoint of incentivised markets, earn the daily reward
-pool pro-rata, and actively manage the resulting inventory so capital keeps working.
+A simulator and order manager for studying Polymarket's liquidity-rewards programme. The
+strategy is to rest two-sided limit orders near the midpoint of incentivised markets, earn
+a share of the daily reward pool, and manage the inventory that builds up when orders fill.
 
-The interesting part isn't the idea — it's what it takes to find out whether the idea
-actually makes money. This repo is built around an **honest, leak-free simulator** and a
-**order manager with active risk management**, and the headline result is a negative
-one, arrived at rigorously:
+The main result is negative. Liquidity rewards are real and measurable, but on a
+retail-sized account they are matched, and usually beaten, by adverse selection: the cost
+of being filled on one side when a market is moving. A backtest that values fills at the
+mid price shows a large profit. Once fills are valued at the price two hours later, less
+the cost of exiting, the profit falls to roughly break-even or below.
 
-> Liquidity rewards are real and measurable, but on a retail-sized account they are
-> closely matched — and usually beaten — by **adverse selection**: the cost of getting
-> one-sided fills on markets that are moving. Naive backtests that mark fills to mid show
-> a large profit; once fills are marked honestly, the edge collapses to roughly breakeven
-> or negative. The engineering below is what makes that conclusion trustworthy.
+Most of the work in this repository went into making the simulator accurate enough to
+support that conclusion.
 
-> ⚠️ Educational / research project. It places real orders with real funds when run live.
+> Educational / research project. It places real orders with real funds when run live.
 > Not financial advice. Use at your own risk.
-
----
 
 ## How the reward program works
 
 - Rest limit orders within a market's `rewardsMaxSpread` of the midpoint.
-- Every minute a random book snapshot scores your orders by **size × closeness-to-mid**
+- Every minute a random book snapshot scores your orders by size × closeness-to-mid
   (a quadratic weight, `((v − k) / v)²`).
-- Paid daily at 00:00 UTC, pro-rata: `pool × your_score / total_score`.
-- A day only pays if your earnings reach **$1** — below that it pays nothing and does not
+- Rewards are paid daily at 00:00 UTC, pro-rata: `pool × your_score / total_score`.
+- A day only pays if your earnings reach $1. Below that it pays nothing and does not
   roll over. Markets with mid < 0.10 must be quoted two-sided.
 
-Rewards accrue **only while orders rest unfilled in-band**. A filled order becomes
-inventory that earns nothing — so the whole problem is: *stay in-band, and don't get run
-over when informed flow arrives.*
-
----
+Rewards accrue only while orders rest unfilled inside the spread band. A filled order
+becomes inventory that earns nothing. The strategy therefore has two aims: stay in the
+band, and avoid being filled by traders who know more than you do.
 
 ## Architecture
 
@@ -47,7 +41,7 @@ over when informed flow arrives.*
       ┌──────────┼───────────────────────────────┐
       ▼          ▼                                ▼
 ┌──────────┐ ┌──────────┐                   ┌──────────┐
-│analyze.py│ │  sim.py   │  honest P&L       │ farm.py  │  order manager     
+│analyze.py│ │  sim.py   │  net P&L          │ farm.py  │  order manager
 │ market    │ │ leak-free │  = rewards        │ quote →  │  (two-sided, hedge-guarded)
 │ profiling │ │ simulator │  − adverse fills  │ fill →   │  + active management:
 └──────────┘ └──────────┘                    │ merge /  │    auto-merge complete sets
@@ -68,48 +62,47 @@ over when informed flow arrives.*
 
 | File | Role |
 |------|------|
-| `lp/scan.py` | Pulls all incentivised markets and their order books; ranks by estimated reward-yield on capital; competition measured as resting **size** near mid, not notional. Pure standard library. |
-| `lp/analyze.py` | Characterises the whole incentivised universe by type / pool / spread / min-size / mid / liquidity / horizon to choose farm filters **empirically** rather than by hunch. |
-| `lp/sim.py` | The core of the project: a **leak-free simulator**. Rewards are closeness- and uptime-weighted; fills come from real trade prints and are marked to a **forward markout** (median price 2h ahead) minus exit slippage — so informed flow shows up as a loss instead of being hidden by mark-to-mid. Models the $1/day floor, min-size gating, and a capped accrual window. |
-| `lp/farm.py` | The order manager. Selects non-toxic, long-dated, fat-pool markets; quotes two-sided near mid; and **actively manages inventory** each cycle: cancel → auto-merge complete sets → hedge / flatten naked legs → re-quote. A hedge-guard caps one-sided (naked) exposure; a toxicity blocklist keeps it out of informed-flow markets. |
+| `lp/scan.py` | Pulls all incentivised markets and their order books; ranks them by estimated reward yield on capital. Competition is measured as the size resting near the mid, not as notional value. Standard library only. |
+| `lp/analyze.py` | Characterises the whole incentivised universe by type / pool / spread / min-size / mid / liquidity / horizon so that the filters are chosen from data. |
+| `lp/sim.py` | The simulator, and the centre of the project. Rewards are weighted by closeness to the mid and by time in the book. Fills come from real trade prints and are valued at a forward markout (the median price two hours later) less exit slippage, so informed flow appears as a loss. It also models the $1/day floor, minimum order sizes and a capped accrual window. |
+| `lp/farm.py` | The order manager. Selects long-dated markets with large reward pools and no toxicity flag, and quotes both sides near the mid. Each cycle it cancels, merges complete sets, hedges or sells unhedged legs, and quotes again. A hedge guard caps one-sided exposure, and a blocklist keeps it out of markets with informed flow. |
 | `lp/flowtox.py` | Flow-toxicity diagnostics (recent trade range / drift / imbalance) used to test whether adverse selection is predictable from public flow. |
-| `lp/dormant.py`, `lp/extreme.py` | Research probes for two sub-strategies — uncontested "dormant" pools, and the capital-light extreme-market (95/5) approach. |
+| `lp/dormant.py`, `lp/extreme.py` | Tests of two variants: uncontested "dormant" pools, and quoting extreme markets (95/5), which needs little capital. |
 | `lp/kill.py` | Kill switch: cancel every resting order on the account (or only the ones the farm placed). |
 | `Dockerfile.farm`, `docker-compose.yml` | Always-on deployment of the farm as a restart-on-failure container, with credentials read from `.env`. |
 
-## Engineering highlights
+## What the code does
 
-- **Leak-free backtesting.** The first naive simulator showed a large paper profit. Each
-  fidelity fix shrank it: marking fills to a forward markout instead of mid, charging exit
-  slippage, enforcing the $1/day reward floor, gating on each market's minimum order size,
-  and capping a reward-accrual gap bug that was crediting absence as farming. The honest
-  net landed near zero. *Finding the leaks was the work.*
-- **Active position management.** Rewards stop the instant an order fills, so idle
-  inventory is pure drag. The engine recycles capital: merges complete sets back to
-  collateral, completes hedges on non-toxic naked legs, and **flattens** naked legs on
-  toxic markets (selling out rather than spending scarce capital to rescue a losing
-  directional bet).
-- **Adverse-selection defence.** A hedge-guard stops one-sided accumulation; a keyword
-  toxicity filter excludes informed-flow markets (sports, esports, weather, AI-release
-  dates, price-level crypto); market selection favours long-dated, stable-probability
-  pools where the mid barely moves.
-- **Deployment.** Dockerised and restart-on-failure, with gasless complete-set
-  merges via a Builder API key, a daily loss stop that cancels and halts for the rest of
-  the UTC day, and a tested cancel-all kill switch.
+The simulator is built to avoid leaks. The first version showed a large paper profit, and
+each correction reduced it: valuing fills at a forward markout instead of the mid, charging
+exit slippage, enforcing the $1/day reward floor, applying each market's minimum order
+size, and fixing a bug that credited rewards for periods with no orders resting. After
+these corrections the net result was close to zero.
+
+The order manager manages positions actively. Rewards stop when an order fills, so idle
+inventory costs money. It merges complete sets back into collateral, completes the hedge
+on legs in markets it judges safe, and sells out of legs in markets it judges toxic.
+
+Against adverse selection, a hedge guard limits one-sided exposure. A keyword filter
+excludes markets where informed traders are common (sports, esports, weather, AI release
+dates, crypto price levels). Market selection favours long-dated markets whose probability
+changes slowly.
+
+For deployment there is a Docker container that restarts on failure, complete-set merges
+through a Builder API key, a daily loss stop that cancels all orders and halts until the
+next UTC day, and a tested cancel-all kill switch.
 
 ## What the research concluded
 
-- Rewards are real and scale with deployed capital, but so does adverse selection, and the
-  two roughly cancel on a retail account.
-- The $1/day floor punishes a thin or single-market book: below $1 for the day you earn
-  **nothing**, so breadth matters as much as closeness-to-mid.
-- A naive backtest and an honest one can differ by an order of magnitude — the difference
-  is entirely in how fills are marked.
+- Rewards are real and grow with the capital deployed. Adverse selection grows with it
+  too, and on a retail account the two roughly cancel.
+- The $1/day floor penalises a thin or single-market book. Below $1 for the day you earn
+  nothing, so quoting many markets matters as much as quoting close to the mid.
+- A naive backtest and an accurate one differed by about a factor of ten here. The whole
+  difference came from how fills were valued.
 - Every conclusion above rests on the simulator.
-- The transferable value here is the methodology (honest simulation, active inventory
-  management, toxicity filtering), not a magic-money machine.
-
----
+- What carries over to other work is the method: valuing fills honestly, managing
+  inventory actively, and filtering out toxic markets.
 
 ## Setup
 
@@ -126,13 +119,13 @@ python lp/analyze.py
 python lp/scan.py
 ```
 
-### Run the honest simulator (no credentials, no orders)
+### Run the simulator (no credentials, no orders)
 ```bash
 python lp/sim.py poll        # accrue a window
-python lp/sim.py report      # rewards vs. honestly-marked adverse fills
+python lp/sim.py report      # rewards against fills valued at the forward markout
 ```
 
-### Run live (places real orders — requires credentials)
+### Run live (places real orders; requires credentials)
 ```bash
 # bare-metal:
 ./run_pilot.ps1              # or: LP_AUTOEXEC=1 python lp/farm.py --loop
@@ -147,8 +140,7 @@ docker compose run --rm farm python kill.py   # kill switch
 ## Tech stack
 
 Python 3.11 · Polymarket CLOB (`polymarket-client` SDK) · SQLite for local state ·
-Docker · standard-library HTTP/JSON throughout the research
-tooling (no heavy dependencies).
+Docker · standard-library HTTP and JSON for the research tools.
 
 ## Repository layout
 
@@ -157,7 +149,7 @@ tooling (no heavy dependencies).
 ├── lp/
 │   ├── scan.py        market + order-book scanner
 │   ├── analyze.py     universe characterisation
-│   ├── sim.py         leak-free simulator (rewards − adverse fills)
+│   ├── sim.py         simulator (rewards − adverse fills)
 │   ├── farm.py        order manager + active position management
 │   ├── flowtox.py     flow-toxicity diagnostics
 │   ├── dormant.py     uncontested-pool probe
