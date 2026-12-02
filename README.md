@@ -1,5 +1,7 @@
 # Polymarket Liquidity-Rewards Farming
 
+**Project dates:** August to September 2026. First published here on 9 October 2026 as a single snapshot, so the commit history does not show the working period.
+
 A research-and-execution system for Polymarket's **liquidity-rewards** program: rest
 two-sided limit orders near the midpoint of incentivised markets, earn the daily reward
 pool pro-rata, and actively manage the resulting inventory so capital keeps working.
